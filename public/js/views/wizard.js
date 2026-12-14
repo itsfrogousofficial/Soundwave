@@ -148,7 +148,7 @@ SW.views.wizard = (function () {
     const file = w().pendingFiles.artwork;
     const path = d().details.artworkPath;
     if (file && file.type.startsWith('image/')) return `<img src="${URL.createObjectURL(file)}" class="sw-preview-img" alt="Artwork preview">`;
-    if (path) return `<img src="${SW.attr(path)}" class="sw-preview-img" alt="Artwork preview">`;
+    if (path) return `<img src="${SW.attr(SW.mediaSrc(path))}" class="sw-preview-img" alt="Artwork preview">`;
     return `<div class="text-center p-5"><div class="text-3xl text-zinc-700 mb-2">▧</div><p class="text-xs text-zinc-600">No artwork yet</p></div>`;
   }
 

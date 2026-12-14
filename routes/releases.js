@@ -5,7 +5,9 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const db = require('../db');
-const { UPLOADS, MAX_FILE_SIZE } = require('../config');
+const cfg = require('../config');
+const { UPLOADS, MAX_FILE_SIZE } = cfg;
+const drive = require('../lib/drive');
 const { requireAuth, requireApproved } = require('../middleware');
 
 const router = express.Router();
@@ -18,7 +20,7 @@ function kindForField(field) {
   return null;
 }
 
-const storage = multer.diskStorage({
+const diskStorage = multer.diskStorage({
   destination(req, file, cb) {
     const kind = kindForField(file.fieldname);
     cb(null, kind ? UPLOADS[kind] : UPLOADS.audio);
@@ -28,6 +30,10 @@ const storage = multer.diskStorage({
     cb(null, `${Date.now()}-${crypto.randomUUID()}${ext}`);
   },
 });
+
+// On Render there is no persistent disk: keep files in memory just long enough
+// to stream them into Google Drive, then discard them.
+const storage = cfg.DRIVE_ENABLED ? multer.memoryStorage() : diskStorage;
 
 const upload = multer({
   storage,
@@ -51,9 +57,16 @@ function safeJson(raw) {
 function deleteDisk(publicPath) {
   try {
     if (!publicPath || !publicPath.startsWith('/uploads/')) return;
-    const full = path.join(require('../config').ROOT, publicPath.replace(/^\//, ''));
+    const full = path.join(cfg.ROOT, publicPath.replace(/^\//, ''));
     if (fs.existsSync(full)) fs.unlinkSync(full);
   } catch { /* ignore cleanup errors */ }
+}
+
+async function removeStoredFile(publicPath) {
+  if (!publicPath) return;
+  if (publicPath.startsWith('drive://')) {
+    if (cfg.DRIVE_ENABLED) await drive.removeFile(publicPath.slice(8));
+  } else deleteDisk(publicPath);
 }
 
 function summary(row, artistName) {
@@ -70,7 +83,51 @@ function summary(row, artistName) {
   };
 }
 
-function persistFiles(releaseId, userId, data, files) {
+function manifestText(data, releaseId) {
+  const det = data.details || {}; const s = data.settings || {}; const c = data.check || {};
+  return [
+    `SOUNDWAVE RELEASE — ${det.releaseTitle || 'Untitled release'}`,
+    `Release ID: ${releaseId}`,
+    `Label: ${det.label || '—'} | Language: ${det.titleLanguage || '—'}`,
+    `Genre: ${[det.primaryGenre, det.subGenre].filter((x) => x && x !== '—').join(' / ') || '—'}`,
+    `Previously released: ${det.previouslyReleased ? `Yes (${det.originalReleaseDate || 'date TBD'}, UPC ${det.existingUpc || '—'})` : 'No'}`,
+    `Cover art: ${det.artworkName || '—'}`,
+    `Platforms: ${(s.platforms || []).join(', ') || '—'}`,
+    `Countries: ${s.countries || 'All'}`,
+    `Release date: ${s.releaseDateMode === 'exact' ? `${s.releaseDate || ''} ${s.releaseTime || ''}` : 'As soon as possible'}`,
+    `AI used: ${c.aiUsed || '—'} | Rights confirmed: ${c.rightsConfirmed ? 'Yes' : 'No'}`,
+    '',
+    'TRACKLIST & CREDITS',
+    ...(data.tracks || []).map((t, i) => [
+      `${i + 1}. ${t.title || 'Untitled'} | ISRC: ${t.isrc || 'auto'} | Explicit: ${t.explicit || '—'} | Vocals: ${t.hasVocals ? 'Yes' : 'No'}`,
+      `   Audio: ${t.audioName || '—'} | Video: ${t.videoName || '—'}`,
+      `   Artists: ${(t.artists || []).map((a) => `${a.name} (${a.role})`).join(', ') || '—'}`,
+      `   Songwriters: ${(t.songwriters || []).map((a) => `${a.name} (${a.role})`).join(', ') || '—'}`,
+      `   Contributors: ${(t.contributors || []).map((a) => `${a.name} — ${a.role}${a.instruments && a.instruments.length ? ` [${a.instruments.join(', ')}]` : ''}`).join('; ') || '—'}`,
+      `   Royalty splits: ${(t.splits || []).map((sp) => `${sp.email} ${sp.percentage}%`).join(', ') || '—'}`,
+    ].join('\n')),
+    '',
+    'FILES IN THIS FOLDER',
+    `audio/  video/  artwork/  manifest.txt  metadata.json`,
+  ].join('\n');
+}
+
+async function syncManifest(releaseId, data) {
+  if (!cfg.DRIVE_ENABLED) return;
+  try {
+    const folderId = await drive.releaseFolder(data.details && data.details.releaseTitle);
+    await drive.writeText('metadata.json', JSON.stringify({ releaseId, ...data }, null, 2), folderId);
+    await drive.writeText('manifest.txt', manifestText(data, releaseId), folderId);
+  } catch (err) {
+    console.error('[Drive manifest]', err.message);
+  }
+}
+
+async function persistFiles(releaseId, userId, data, files) {
+  if (!files || !files.length) return;
+  let folderId = null;
+  if (cfg.DRIVE_ENABLED) folderId = await drive.releaseFolder(data.details && data.details.releaseTitle);
+
   for (const f of files) {
     const kind = kindForField(f.fieldname);
     if (!kind) continue;
@@ -78,11 +135,19 @@ function persistFiles(releaseId, userId, data, files) {
     // Replace any prior upload for the same field on this release.
     const prev = db.prepare('SELECT id, path FROM files WHERE release_id = ? AND field = ?').get(releaseId, f.fieldname);
     if (prev) {
-      deleteDisk(prev.path);
+      await removeStoredFile(prev.path);
       db.prepare('DELETE FROM files WHERE id = ?').run(prev.id);
     }
 
-    const publicPath = `/uploads/${kind}/${f.filename}`;
+    let publicPath;
+    if (cfg.DRIVE_ENABLED) {
+      const subId = await drive.subFolder(folderId, kind === 'artwork' ? 'artwork' : kind);
+      const uploaded = await drive.uploadBuffer(f.buffer, f.originalname, f.mimetype, subId);
+      publicPath = `drive://${uploaded.id}`;
+    } else {
+      publicPath = `/uploads/${kind}/${f.filename}`;
+    }
+
     if (f.fieldname === 'artwork') {
       data.details = data.details || {};
       data.details.artworkPath = publicPath;
@@ -90,8 +155,7 @@ function persistFiles(releaseId, userId, data, files) {
     } else {
       const m = f.fieldname.match(/^(audio|video)_(.+)$/);
       if (m) {
-        const tempId = m[2];
-        const track = (data.tracks || []).find((t) => t.tempId === tempId);
+        const track = (data.tracks || []).find((t) => t.tempId === m[2]);
         if (track) {
           if (m[1] === 'audio') {
             track.audioPath = publicPath;
@@ -126,7 +190,7 @@ router.get('/:id', (req, res) => {
   res.json({ release: { ...summary(row, req.user.artist_name), data: safeJson(row.data) }, files });
 });
 
-router.post('/', upload.any(), (req, res) => {
+router.post('/', upload.any(), async (req, res) => {
   let data;
   try { data = JSON.parse(String(req.body.data || '{}')); }
   catch { return res.status(400).json({ error: 'Invalid release data payload.' }); }
@@ -140,15 +204,16 @@ router.post('/', upload.any(), (req, res) => {
     .run(req.user.id, status, JSON.stringify(data));
   const releaseId = Number(info.lastInsertRowid);
 
-  try { persistFiles(releaseId, req.user.id, data, req.files || []); }
+  try { await persistFiles(releaseId, req.user.id, data, req.files || []); }
   catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
 
   db.prepare('UPDATE releases SET data = ?, updated_at = datetime(\'now\') WHERE id = ?').run(JSON.stringify(data), releaseId);
+  await syncManifest(releaseId, data);
   const row = db.prepare('SELECT * FROM releases WHERE id = ?').get(releaseId);
   res.status(201).json({ release: { ...summary(row, req.user.artist_name), data } });
 });
 
-router.post('/:id/save', upload.any(), (req, res) => {
+router.post('/:id/save', upload.any(), async (req, res) => {
   const row = db.prepare('SELECT * FROM releases WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
   if (!row) return res.status(404).json({ error: 'Release not found.' });
   if (row.status === 'accepted' || row.status === 'deleted') {
@@ -164,11 +229,12 @@ router.post('/:id/save', upload.any(), (req, res) => {
   const submit = String(req.body.submit || '') === 'true';
   const status = submit ? 'processing' : (row.status === 'draft' ? 'draft' : row.status);
 
-  try { persistFiles(row.id, req.user.id, data, req.files || []); }
+  try { await persistFiles(row.id, req.user.id, data, req.files || []); }
   catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
 
   db.prepare('UPDATE releases SET status = ?, data = ?, updated_at = datetime(\'now\') WHERE id = ?')
     .run(status, JSON.stringify(data), row.id);
+  await syncManifest(row.id, data);
   const updated = db.prepare('SELECT * FROM releases WHERE id = ?').get(row.id);
   res.json({ release: { ...summary(updated, req.user.artist_name), data } });
 });
@@ -183,5 +249,6 @@ router.delete('/:id', (req, res) => {
 module.exports = router;
 module.exports.kindForField = kindForField;
 module.exports.deleteDisk = deleteDisk;
+module.exports.removeStoredFile = removeStoredFile;
 module.exports.safeJson = safeJson;
 module.exports.summary = summary;

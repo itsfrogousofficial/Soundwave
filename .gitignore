@@ -15,5 +15,6 @@ uploads/video/*
 # Environment secrets
 .env
 .env.*
+!.env.example
 .DS_Store
 desktop.ini

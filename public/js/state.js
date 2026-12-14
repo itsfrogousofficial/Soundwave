@@ -39,6 +39,12 @@ SW.bytes = function (n) {
   return (n / Math.pow(1024, i)).toFixed(i ? 1 : 0) + ' ' + u[i];
 };
 
+SW.mediaSrc = function (path) {
+  if (!path) return '';
+  if (/^drive:\/\//.test(path)) return '/api/media/' + encodeURIComponent(path.slice(8));
+  return path;
+};
+
 SW.statusBadge = function (status) {
   return `<span class="sw-badge sw-badge-${SW.esc(status || 'draft')}">${SW.esc(status || 'draft')}</span>`;
 };

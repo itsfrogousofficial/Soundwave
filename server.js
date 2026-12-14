@@ -25,7 +25,12 @@ app.use(express.static(PUBLIC_DIR, { index: false }));
 
 // Session + health endpoints
 app.get('/api/session', (req, res) => res.json({ user: publicUser(req.user) }));
-app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'Soundwave', phase: 1 }));
+app.get('/api/health', (_req, res) => res.json({ ok: true, app: 'Soundwave', phase: 1, drive: !!(require('./config').DRIVE_ENABLED) }));
+
+// Public preview redirect for media stored in Google Drive.
+app.get('/api/media/:id', (req, res) => {
+  res.redirect(302, `https://drive.google.com/uc?export=view&id=${encodeURIComponent(req.params.id)}`);
+});
 
 app.use('/api/auth', require('./routes/auth'));
 app.use('/api/releases', require('./routes/releases'));

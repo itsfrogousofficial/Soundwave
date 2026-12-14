@@ -5,7 +5,7 @@ const path = require('path');
 const db = require('../db');
 const { ROOT } = require('../config');
 const { requireAuth, requireAdmin, publicUser } = require('../middleware');
-const { deleteDisk, safeJson, summary } = require('./releases');
+const { deleteDisk, removeStoredFile, safeJson, summary } = require('./releases');
 
 const router = express.Router();
 router.use(requireAuth, requireAdmin);
@@ -73,11 +73,11 @@ router.post('/releases/:id/status', (req, res) => {
   res.json({ ok: true, status });
 });
 
-router.post('/releases/:id/clear-media', (req, res) => {
+router.post('/releases/:id/clear-media', async (req, res) => {
   const row = db.prepare('SELECT * FROM releases WHERE id = ?').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Release not found.' });
   const files = db.prepare('SELECT id, path FROM files WHERE release_id = ?').all(row.id);
-  files.forEach((f) => deleteDisk(f.path));
+  await Promise.all(files.map((f) => removeStoredFile(f.path)));
   db.prepare('DELETE FROM files WHERE release_id = ?').run(row.id);
 
   // Strip media references but keep all metadata intact.
@@ -97,6 +97,10 @@ router.post('/releases/:id/clear-media', (req, res) => {
 router.get('/files/:id/download', (req, res) => {
   const file = db.prepare('SELECT * FROM files WHERE id = ?').get(req.params.id);
   if (!file) return res.status(404).json({ error: 'File not found.' });
+  if (file.path && file.path.startsWith('drive://')) {
+    const id = encodeURIComponent(file.path.slice(8));
+    return res.redirect(`https://drive.google.com/uc?export=download&id=${id}`);
+  }
   const full = path.join(ROOT, file.path.replace(/^\//, ''));
   if (!fs.existsSync(full)) return res.status(404).json({ error: 'File is missing on disk.' });
   res.download(full, file.original_name);
