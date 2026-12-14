@@ -1,0 +1,19 @@
+node_modules/
+npm-debug.log*
+*.log
+
+# Local data — never commit real accounts, releases or uploaded media
+data/*
+!data/.gitkeep
+uploads/artwork/*
+uploads/audio/*
+uploads/video/*
+!uploads/artwork/.gitkeep
+!uploads/audio/.gitkeep
+!uploads/video/.gitkeep
+
+# Environment secrets
+.env
+.env.*
+.DS_Store
+desktop.ini
