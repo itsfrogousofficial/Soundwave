@@ -1,7 +1,7 @@
 # Deploying Soundwave
 
 ## Production (Vercel) — current
-- **URL:** https://soundwave-ochre.vercel.app
+- **URL:** https://soundwave-uk.vercel.app (the old `soundwave-ochre.vercel.app` 301-redirects here)
 - **Database:** Neon Postgres (`red-salad-46110914`, branch `production`) via `DATABASE_URL`
 - **Media:** Google Drive (`horizonstudiosgb@gmail.com`), folder format:
   ```
