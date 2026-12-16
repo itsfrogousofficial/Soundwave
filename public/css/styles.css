@@ -105,3 +105,30 @@ input[type="radio"], input[type="checkbox"] { accent-color: var(--brand); }
 @keyframes sw-shimmer { to { background-position: -200% 0; } }
 
 .pre-wrap { white-space: pre-wrap; word-break: break-word; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; line-height: 1.6; }
+
+/* Dismissible "Developed with OpenCode" badge (hidden in admin portal). */
+.sw-dev-badge {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60;
+  display: flex; align-items: center; gap: 8px;
+  padding: 7px 9px 7px 12px; border-radius: 999px;
+  background: #000; border: 1px solid #2a2a30;
+  box-shadow: 0 10px 30px -10px rgba(0,0,0,.9);
+  font-size: 12px; font-weight: 600; color: #fafafa;
+  overflow: hidden;
+}
+.sw-dev-badge[hidden] { display: none !important; }
+.sw-dev-badge::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(115deg, transparent 25%, rgba(255,255,255,.16) 45%, rgba(255,255,255,.45) 50%, rgba(255,255,255,.12) 55%, transparent 75%);
+  background-size: 250% 100%; animation: sw-shine 4.5s linear infinite;
+}
+@keyframes sw-shine { 0% { background-position: 200% 0; } 100% { background-position: -100% 0; } }
+.sw-dev-badge-link { display: inline-flex; align-items: center; gap: 7px; color: inherit; text-decoration: none; position: relative; z-index: 1; }
+.sw-dev-badge-link:hover { color: #fff; }
+.sw-dev-mark { color: #a78bfa; font-size: 13px; }
+.sw-dev-badge-close {
+  position: relative; z-index: 1; width: 18px; height: 18px; border-radius: 999px;
+  display: grid; place-items: center; line-height: 1; font-size: 14px;
+  color: #a1a1aa; background: rgba(255,255,255,.08); border: 0; cursor: pointer;
+}
+.sw-dev-badge-close:hover { color: #fff; background: rgba(255,255,255,.18); }

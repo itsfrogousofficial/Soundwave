@@ -1,12 +1,25 @@
 /* Soundwave — app bootstrap & client-side router */
 SW.app = (function () {
   const VIEWS = ['loading', 'landing', 'auth', 'pending', 'dashboard', 'admin'];
+  const BADGE_KEY = 'sw_opencode_badge_hidden_until';
+  let currentView = '';
+
+  function badgeHiddenUntil() {
+    try { return Number(localStorage.getItem(BADGE_KEY)) || 0; } catch { return 0; }
+  }
+  function syncBadge() {
+    const badge = document.getElementById('opencode-badge');
+    if (!badge) return;
+    badge.hidden = currentView === 'admin' || Date.now() < badgeHiddenUntil();
+  }
 
   function show(name) {
+    currentView = name;
     VIEWS.forEach((v) => {
       const el = document.getElementById('view-' + v);
       if (el) el.hidden = v !== name;
     });
+    syncBadge();
     window.scrollTo({ top: 0, behavior: 'instant' });
   }
 
@@ -46,6 +59,12 @@ SW.app = (function () {
   }
 
   async function init() {
+    const close = document.getElementById('opencode-badge-close');
+    if (close) close.onclick = () => {
+      try { localStorage.setItem(BADGE_KEY, String(Date.now() + 5 * 60 * 1000)); } catch { /* ignore */ }
+      syncBadge();
+    };
+    setInterval(syncBadge, 30000);
     SW.views.landing.mount();
     SW.views.auth.mount();
     try { SW.set({ config: await SW.api.get('/api/config') }); } catch { SW.set({ config: { uploadMode: 'server', drive: false } }); }
