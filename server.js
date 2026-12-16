@@ -3,7 +3,7 @@ const express = require('express');
 const crypto = require('crypto');
 const path = require('path');
 const { PORT, SESSION_SECRET, PUBLIC_DIR, ROOT } = require('./config');
-const { loadUser, publicUser } = require('./middleware');
+const { loadUser, publicUser } = require('./lib/middleware');
 
 const app = express();
 app.disable('x-powered-by');

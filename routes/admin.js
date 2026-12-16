@@ -4,7 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const db = require('../db');
 const { ROOT } = require('../config');
-const { requireAuth, requireAdmin, publicUser } = require('../middleware');
+const { requireAuth, requireAdmin, publicUser } = require('../lib/middleware');
 const { deleteDisk, removeStoredFile, safeJson, summary } = require('./releases');
 
 const router = express.Router();

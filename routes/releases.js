@@ -8,7 +8,7 @@ const db = require('../db');
 const cfg = require('../config');
 const { UPLOADS, MAX_FILE_SIZE } = cfg;
 const drive = require('../lib/drive');
-const { requireAuth, requireApproved } = require('../middleware');
+const { requireAuth, requireApproved } = require('../lib/middleware');
 
 const router = express.Router();
 router.use(requireAuth, requireApproved);

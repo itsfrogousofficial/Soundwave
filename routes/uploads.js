@@ -2,7 +2,7 @@
 const express = require('express');
 const cfg = require('../config');
 const drive = require('../lib/drive');
-const { requireAuth, requireApproved } = require('../middleware');
+const { requireAuth, requireApproved } = require('../lib/middleware');
 
 const router = express.Router();
 router.use(requireAuth, requireApproved);

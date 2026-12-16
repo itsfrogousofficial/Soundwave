@@ -19,3 +19,6 @@ uploads/video/*
 .DS_Store
 desktop.ini
 .neon
+
+.vercel
+.env*

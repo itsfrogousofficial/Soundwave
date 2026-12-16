@@ -2,7 +2,7 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
-const { publicUser } = require('../middleware');
+const { publicUser } = require('../lib/middleware');
 
 const router = express.Router();
 
