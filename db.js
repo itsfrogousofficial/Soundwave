@@ -32,6 +32,7 @@ if (!usePostgres) {
       spotify_artist_link TEXT NOT NULL DEFAULT '',
       status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
       is_admin INTEGER NOT NULL DEFAULT 0,
+      application TEXT NOT NULL DEFAULT '{}',
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
@@ -105,6 +106,7 @@ const PG_SCHEMA = [
      spotify_artist_link TEXT NOT NULL DEFAULT '',
      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
      is_admin INTEGER NOT NULL DEFAULT 0,
+     application TEXT NOT NULL DEFAULT '{}',
      created_at TEXT NOT NULL DEFAULT (now()::text)
    )`,
   `CREATE TABLE IF NOT EXISTS releases (
@@ -151,13 +153,30 @@ async function initSchema() {
   }
 }
 
+// Add columns introduced after the first release without losing existing data.
+async function migrate() {
+  if (usePostgres) {
+    const p = getPool();
+    const res = await p.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'users'");
+    if (!res.rows.some((r) => r.column_name === 'application')) {
+      await p.query("ALTER TABLE users ADD COLUMN application TEXT NOT NULL DEFAULT '{}'");
+    }
+  } else {
+    const cols = sqlite.prepare('PRAGMA table_info(users)').all();
+    if (!cols.some((c) => c.name === 'application')) {
+      sqlite.exec("ALTER TABLE users ADD COLUMN application TEXT NOT NULL DEFAULT '{}'");
+    }
+  }
+}
+
 function ensureInit() {
-  if (!usePostgres) return Promise.resolve();
   if (!initPromise) {
-    initPromise = initSchema().catch((err) => {
-      initPromise = null; // allow a later request to retry
-      throw err;
-    });
+    initPromise = (usePostgres ? initSchema() : Promise.resolve())
+      .then(migrate)
+      .catch((err) => {
+        initPromise = null; // allow a later request to retry
+        throw err;
+      });
   }
   return initPromise;
 }

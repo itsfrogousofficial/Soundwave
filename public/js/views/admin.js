@@ -134,6 +134,8 @@ SW.views.admin = (function () {
             <div class="flex flex-wrap items-center gap-2"><span class="font-bold">${SW.esc(u.artistName)}</span>${SW.statusBadge(u.status)}</div>
             <p class="text-sm text-muted mt-1">${SW.esc(u.email)} · applied ${SW.fmtDate(u.createdAt)}</p>
             <a class="text-brand-400 underline text-xs mt-1 inline-block" target="_blank" rel="noopener" href="${SW.attr(u.spotifyArtistLink)}">♫ Spotify Artist Profile ↗</a>
+            <p class="text-xs text-zinc-400 mt-2 line-clamp-2">${SW.esc((u.application && u.application.whyJoin) || 'No application answers.')}</p>
+            <button class="text-brand-400 hover:text-brand-300 text-xs font-bold mt-1" data-app="${u.id}">View application →</button>
           </div>
           <div class="flex gap-2 flex-none">
             <button class="sw-btn sw-btn-primary !py-2 !px-3 text-xs" data-verify="${u.id}" data-status="approved">✓ Verify / Approve</button>
@@ -151,6 +153,37 @@ SW.views.admin = (function () {
       try { await SW.api.post(`/api/admin/users/${u.id}/verify`, { status: b.dataset.status }); SW.ui.toast('Member status updated.', 'ok'); await loadStats(); await members(host); }
       catch (e) { SW.ui.toast(e.message, 'err'); }
     });
+    host.querySelectorAll('[data-app]').forEach((b) => b.onclick = () => showApplication(r.users.find((x) => x.id === Number(b.dataset.app))));
+  }
+
+  function showApplication(u) {
+    const a = u.application || {};
+    const block = (label, value) => `<div class="sw-card p-4"><p class="text-xs text-muted mb-1">${label}</p><p class="text-sm text-zinc-200 whitespace-pre-wrap">${SW.esc(value || '—')}</p></div>`;
+    const m = SW.ui.showModal(`
+      <div class="p-6 sm:p-7">
+        <div class="flex items-start justify-between gap-4 mb-5">
+          <div><h3 class="text-xl font-extrabold">${SW.esc(u.artistName)}</h3><p class="text-sm text-muted mt-1">${SW.esc(u.email)}</p></div>
+          <button class="sw-btn sw-btn-ghost !py-1.5 !px-3" data-close-modal>Close</button>
+        </div>
+        <div class="space-y-3">
+          ${block('Why do you want to join Soundwave?', a.whyJoin)}
+          ${block('Why Soundwave over another distributor?', a.whyUs)}
+          ${block('Why should we accept you?', a.whyAccept)}
+          ${block('How did you hear about us?', a.heardFrom)}
+          ${block('Other links / anything else', a.otherLinks)}
+        </div>
+        <div class="mt-6 flex justify-end gap-3">
+          <button class="sw-btn sw-btn-danger !py-2 !px-4 text-xs" id="app-reject">Reject</button>
+          <button class="sw-btn sw-btn-primary !py-2 !px-4 text-xs" id="app-approve">✓ Verify / Approve</button>
+        </div>
+      </div>`);
+    m.root.querySelectorAll('[data-close-modal]').forEach((b) => b.onclick = () => m.close());
+    const decide = async (status) => {
+      try { await SW.api.post(`/api/admin/users/${u.id}/verify`, { status }); SW.ui.toast('Member status updated.', 'ok'); m.close(); await loadStats(); await loadContent(); }
+      catch (e) { SW.ui.toast(e.message, 'err'); }
+    };
+    m.root.querySelector('#app-approve').onclick = () => decide('approved');
+    m.root.querySelector('#app-reject').onclick = () => decide('rejected');
   }
 
   async function releases(host) {

@@ -18,6 +18,9 @@ router.post('/signup', async (req, res) => {
     const name = String(artistName || '').trim();
     const spotify = String(spotifyArtistLink || '').trim();
     const inviteCode = String(invite || '').trim();
+    let application = {};
+    try { application = (typeof req.body.application === 'string') ? JSON.parse(req.body.application) : (req.body.application || {}); }
+    catch { application = {}; }
 
     let invitedRow = null;
     if (inviteCode) {
@@ -40,6 +43,17 @@ router.post('/signup', async (req, res) => {
     if (!/^https?:\/\/open\.spotify\.com\//i.test(spotify)) {
       return res.status(400).json({ error: 'Enter a valid Spotify Artist Link (https://open.spotify.com/artist/...).' });
     }
+    if (!invitedRow) {
+      const required = [
+        ['whyJoin', 'Tell us why you want to join Soundwave.'],
+        ['whyUs', 'Tell us why Soundwave over another distributor.'],
+        ['whyAccept', 'Tell us why we should accept you.'],
+        ['heardFrom', 'Tell us how you heard about us.'],
+      ];
+      for (const [field, message] of required) {
+        if (!String(application[field] || '').trim()) return res.status(400).json({ error: message });
+      }
+    }
     if (await db.qOne('SELECT id FROM users WHERE email = ?', [cleanEmail])) {
       return res.status(409).json({ error: 'An account with that email already exists.' });
     }
@@ -52,9 +66,9 @@ router.post('/signup', async (req, res) => {
     const hash = bcrypt.hashSync(password, 10);
 
     const inserted = await db.q(`
-      INSERT INTO users (email, password_hash, artist_name, spotify_artist_link, status, is_admin)
-      VALUES (?, ?, ?, ?, ?, ?) RETURNING id
-    `, [cleanEmail, hash, name, spotify, status, isAdmin]);
+      INSERT INTO users (email, password_hash, artist_name, spotify_artist_link, status, is_admin, application)
+      VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
+    `, [cleanEmail, hash, name, spotify, status, isAdmin, JSON.stringify(application)]);
 
     const user = await db.qOne('SELECT * FROM users WHERE id = ?', [inserted[0].id]);
     if (invitedRow) {

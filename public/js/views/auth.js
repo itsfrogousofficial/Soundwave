@@ -15,6 +15,16 @@ SW.views.auth = (function () {
         ${SW.ui.field('Password', '<input name="password" type="password" autocomplete="new-password" class="sw-input" placeholder="At least 8 characters" minlength="8" required>')}
         ${SW.ui.field('Artist Name', '<input name="artistName" class="sw-input" placeholder="Your artist or stage name" required>')}
         ${SW.ui.field('Spotify Artist Link', '<input name="spotifyArtistLink" type="url" class="sw-input" placeholder="https://open.spotify.com/artist/..." required>', 'Used by the admin to verify ownership. Never enter a password.')}
+        ${invite ? '' : `
+          <div class="pt-5 mt-5 border-t border-line">
+            <p class="text-sm font-bold">Tell us about yourself</p>
+            <p class="text-xs text-muted mt-1 mb-4">This is how we decide who to accept into Soundwave.</p>
+            ${SW.ui.field('Why do you want to join Soundwave? *', '<textarea name="whyJoin" rows="3" class="sw-input" placeholder="Tell us what you want to achieve..." required></textarea>')}
+            <div class="mt-4">${SW.ui.field('Why Soundwave over another distributor? *', '<textarea name="whyUs" rows="3" class="sw-input" placeholder="What makes us the right fit for you?" required></textarea>')}</div>
+            <div class="mt-4">${SW.ui.field('Why should we accept you? *', '<textarea name="whyAccept" rows="3" class="sw-input" placeholder="Tell us about your music, your drive, your audience..." required></textarea>')}</div>
+            <div class="mt-4">${SW.ui.field('How did you hear about us? *', '<select name="heardFrom" class="sw-input" required><option value="">Select an option</option><option>A friend</option><option>Social media</option><option>Search engine</option><option>FreshTiles</option><option>Other</option></select>')}</div>
+            <div class="mt-4">${SW.ui.field('Other links / anything else', '<textarea name="otherLinks" rows="2" class="sw-input" placeholder="Instagram, TikTok, YouTube, or anything you want us to know..."></textarea>')}</div>
+          </div>`}
         <button type="submit" class="sw-btn sw-btn-primary w-full mt-2">${invite ? 'Join Soundwave' : 'Submit application'}</button>`;
     }
     return `
@@ -49,6 +59,14 @@ SW.views.auth = (function () {
       error.classList.add('hidden');
       const fd = new FormData(this);
       const payload = Object.fromEntries(fd.entries());
+      if (mode === 'signup') {
+        const fields = ['whyJoin', 'whyUs', 'whyAccept', 'heardFrom', 'otherLinks'];
+        const application = {};
+        fields.forEach((f) => {
+          if (payload[f] !== undefined) { application[f] = String(payload[f]).trim(); delete payload[f]; }
+        });
+        payload.application = application;
+      }
       const btn = this.querySelector('[type="submit"]');
       btn.disabled = true; btn.textContent = 'Please wait…';
       try {
