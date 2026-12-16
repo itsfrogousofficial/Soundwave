@@ -10,6 +10,13 @@ SW.views.wizard = (function () {
 
   function w() { return SW.state.wizard; }
   function d() { return w().data; }
+  function direct() { return !!(SW.state.config && SW.state.config.uploadMode === 'direct'); }
+  function fileName(field) {
+    if (w().driveFiles && w().driveFiles[field]) return w().driveFiles[field].name;
+    if (w().pendingFiles && w().pendingFiles[field]) return w().pendingFiles[field].name;
+    return '';
+  }
+  function hasFile(field) { return !!(w().driveFiles && w().driveFiles[field]) || !!(w().pendingFiles && w().pendingFiles[field]); }
 
   async function open(id) {
     try {
@@ -27,7 +34,7 @@ SW.views.wizard = (function () {
       data.check = Object.assign({ aiUsed: '', rightsConfirmed: false }, data.check || {});
       delete data.source;
       delete data.import;
-      SW.set({ wizard: { id: id || null, data, activeStep: 1, openTrack: data.tracks[0] ? data.tracks[0].tempId : null, pendingFiles: {}, dirty: false } });
+      SW.set({ wizard: { id: id || null, data, activeStep: 1, openTrack: data.tracks[0] ? data.tracks[0].tempId : null, pendingFiles: {}, driveFiles: {}, dirty: false } });
       render();
     } catch (err) { SW.ui.toast(err.message, 'err'); }
   }
@@ -112,7 +119,7 @@ SW.views.wizard = (function () {
   function step1() {
     const det = d().details;
     const prevYes = !!det.previouslyReleased;
-    const artName = w().pendingFiles.artwork ? w().pendingFiles.artwork.name : (det.artworkName || '');
+    const artName = fileName('artwork') || (det.artworkName || '');
     return `
       ${SW.ui.section('Release Information', `
         <div class="grid md:grid-cols-2 gap-5">
@@ -147,6 +154,7 @@ SW.views.wizard = (function () {
   function artPreviewHtml() {
     const file = w().pendingFiles.artwork;
     const path = d().details.artworkPath;
+    if (w().driveFiles && w().driveFiles.artwork) return `<img src="/api/media/${encodeURIComponent(w().driveFiles.artwork.id)}" class="sw-preview-img" alt="Artwork preview">`;
     if (file && file.type.startsWith('image/')) return `<img src="${URL.createObjectURL(file)}" class="sw-preview-img" alt="Artwork preview">`;
     if (path) return `<img src="${SW.attr(SW.mediaSrc(path))}" class="sw-preview-img" alt="Artwork preview">`;
     return `<div class="text-center p-5"><div class="text-3xl text-zinc-700 mb-2">▧</div><p class="text-xs text-zinc-600">No artwork yet</p></div>`;
@@ -163,8 +171,8 @@ SW.views.wizard = (function () {
   function trackHtml(t, i) {
     const temp = t.tempId;
     const open = w().openTrack === temp;
-    const audioName = w().pendingFiles['audio_' + temp] ? w().pendingFiles['audio_' + temp].name : (t.audioName || '');
-    const videoName = w().pendingFiles['video_' + temp] ? w().pendingFiles['video_' + temp].name : (t.videoName || '');
+    const audioName = fileName('audio_' + temp) || (t.audioName || '');
+    const videoName = fileName('video_' + temp) || (t.videoName || '');
     const artists = (t.artists || []).map((a, n) => artistRow(n, a)).join('');
     const writers = (t.songwriters || []).map((a, n) => writerRow(n, a)).join('');
     const contributors = (t.contributors || []).map((a, n) => contributorRow(n, a)).join('');
@@ -174,7 +182,7 @@ SW.views.wizard = (function () {
         <button type="button" class="w-full flex items-center gap-3 p-4 text-left" data-toggle="${SW.attr(temp)}">
           <span class="w-8 h-8 rounded-lg bg-brand/15 border border-brand/30 text-brand-400 grid place-items-center text-xs font-extrabold flex-none">${i + 1}</span>
           <span class="font-bold flex-1 truncate">${SW.esc(t.title || 'Untitled track')}</span>
-          <span class="hidden sm:flex gap-1.5">${t.audioName || w().pendingFiles['audio_' + temp] ? '<span class="sw-chip">♪ Audio</span>' : ''}${t.videoName || w().pendingFiles['video_' + temp] ? '<span class="sw-chip">▶ Video</span>' : ''}<span class="sw-chip">${(t.artists || []).length} artists</span></span>
+          <span class="hidden sm:flex gap-1.5">${t.audioName || hasFile('audio_' + temp) ? '<span class="sw-chip">♪ Audio</span>' : ''}${t.videoName || hasFile('video_' + temp) ? '<span class="sw-chip">▶ Video</span>' : ''}<span class="sw-chip">${(t.artists || []).length} artists</span></span>
           <span class="text-zinc-500 text-sm">${open ? '▴' : '▾'}</span>
         </button>
         <div class="sw-accordion-body border-t border-line p-4 sm:p-5 space-y-5">
@@ -378,7 +386,7 @@ SW.views.wizard = (function () {
       <div class="mt-5">${SW.ui.section('Tracklist & Credits', `
         <div class="space-y-3">${tracks.length ? tracks.map((t, i) => `
           <div class="rounded-xl border border-line bg-black/25 p-4">
-            <div class="flex flex-wrap items-center gap-2 mb-2"><span class="w-7 h-7 rounded bg-brand/15 text-brand-400 grid place-items-center text-xs font-extrabold">${i + 1}</span><span class="font-bold">${SW.esc(t.title || 'Untitled')}</span><span class="sw-chip">${SW.esc(t.explicit || 'not_explicit')}</span><span class="sw-chip">${t.hasVocals ? 'Vocals' : 'Instrumental'}</span>${t.audioPath || w().pendingFiles['audio_' + t.tempId] ? '<span class="sw-chip">♪ Audio</span>' : ''}${t.videoPath || w().pendingFiles['video_' + t.tempId] ? '<span class="sw-chip">▶ Video</span>' : ''}</div>
+            <div class="flex flex-wrap items-center gap-2 mb-2"><span class="w-7 h-7 rounded bg-brand/15 text-brand-400 grid place-items-center text-xs font-extrabold">${i + 1}</span><span class="font-bold">${SW.esc(t.title || 'Untitled')}</span><span class="sw-chip">${SW.esc(t.explicit || 'not_explicit')}</span><span class="sw-chip">${t.hasVocals ? 'Vocals' : 'Instrumental'}</span>${t.audioPath || hasFile('audio_' + t.tempId) ? '<span class="sw-chip">♪ Audio</span>' : ''}${t.videoPath || hasFile('video_' + t.tempId) ? '<span class="sw-chip">▶ Video</span>' : ''}</div>
             <div class="grid sm:grid-cols-4 gap-2 text-xs text-muted">
               <div>Artists: <b class="text-zinc-200">${(t.artists || []).map((a) => SW.esc(a.name + ' (' + a.role + ')')).join(', ') || '—'}</b></div>
               <div>Songwriters: <b class="text-zinc-200">${(t.songwriters || []).map((a) => SW.esc(a.name)).join(', ') || '—'}</b></div>
@@ -418,20 +426,58 @@ SW.views.wizard = (function () {
       const input = zone.querySelector('input[type="file"]');
       const exts = zone.dataset.exts.split(',');
       const info = zone.querySelector('.sw-fileinfo');
-      const name = w().pendingFiles[field] ? w().pendingFiles[field].name : '';
+      const name = fileName(field);
       if (name) info.innerHTML = `<span class="sw-chip">✓ ${SW.esc(name)} <button type="button" class="text-red-400 ml-1" data-clear-file="${SW.attr(field)}">×</button></span>`;
 
-      const accept = (file) => {
+      const showChip = (label) => {
+        zone.classList.add('has-file');
+        info.innerHTML = `<span class="sw-chip">✓ ${SW.esc(label)} <button type="button" class="text-red-400 ml-1" data-clear-file="${SW.attr(field)}">×</button></span>`;
+        bindClearButtons(host);
+      };
+
+      const uploadDirect = async (file) => {
+        const kind = field === 'artwork' ? 'artwork' : (field.startsWith('audio') ? 'audio' : 'video');
+        showChip('Uploading ' + file.name + '…');
+        const session = await SW.api.post('/api/uploads/session', {
+          name: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          size: file.size,
+          album: d().details.releaseTitle || 'Untitled release',
+          kind,
+        });
+        const res = await fetch(session.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': file.type || 'application/octet-stream' },
+          body: file,
+        });
+        if (!res.ok) throw new Error('Google Drive upload failed (' + res.status + ')');
+        const saved = await res.json();
+        w().driveFiles[field] = { id: saved.id, name: saved.name || file.name };
+        showChip(saved.name || file.name);
+        if (field === 'artwork') {
+          const wrap = document.getElementById('art-preview-wrap');
+          if (wrap) wrap.innerHTML = artPreviewHtml();
+        }
+      };
+
+      const accept = async (file) => {
         const ext = '.' + (file.name.split('.').pop() || '').toLowerCase();
         if (!exts.includes(ext)) { SW.ui.toast(`Only ${exts.join(', ')} files are allowed.`, 'err'); return; }
-        const set = () => {
-          w().pendingFiles[field] = file;
-          zone.classList.add('has-file');
-          info.innerHTML = `<span class="sw-chip">✓ ${SW.esc(file.name)} <button type="button" class="text-red-400 ml-1" data-clear-file="${SW.attr(field)}">×</button></span>`;
-          bindClearButtons(host);
-          if (field === 'artwork') {
-            const wrap = document.getElementById('art-preview-wrap');
-            if (wrap) wrap.innerHTML = `<img src="${URL.createObjectURL(file)}" class="sw-preview-img" alt="Preview">`;
+        const set = async () => {
+          try {
+            if (direct()) await uploadDirect(file);
+            else {
+              w().pendingFiles[field] = file;
+              showChip(file.name);
+              if (field === 'artwork') {
+                const wrap = document.getElementById('art-preview-wrap');
+                if (wrap) wrap.innerHTML = `<img src="${URL.createObjectURL(file)}" class="sw-preview-img" alt="Preview">`;
+              }
+            }
+          } catch (err) {
+            zone.classList.remove('has-file');
+            info.innerHTML = '';
+            SW.ui.toast(err.message || 'Upload failed.', 'err');
           }
         };
         if (zone.dataset.image === '1') {
@@ -459,6 +505,7 @@ SW.views.wizard = (function () {
     host.querySelectorAll('[data-clear-file]').forEach((b) => b.onclick = (e) => {
       e.stopPropagation();
       delete w().pendingFiles[b.dataset.clearFile];
+      delete w().driveFiles[b.dataset.clearFile];
       const zone = b.closest('.sw-drop');
       if (zone) {
         zone.classList.remove('has-file');
@@ -537,14 +584,14 @@ SW.views.wizard = (function () {
     for (let i = 0; i < d().tracks.length; i++) {
       const t = d().tracks[i];
       if (!t.title) return `Track ${i + 1} needs a title.`;
-      const hasAudio = w().pendingFiles['audio_' + t.tempId] || t.audioPath;
+      const hasAudio = hasFile('audio_' + t.tempId) || t.audioPath;
       if (!hasAudio) return `Track ${i + 1} needs a WAV or FLAC master audio file.`;
       if ((t.splits || []).length) {
         const sum = t.splits.reduce((n, s) => n + (Number(s.percentage) || 0), 0);
         if (Math.abs(sum - 100) > 0.01) return `Royalty splits for track ${i + 1} total ${sum}% — they must equal 100%.`;
       }
     }
-    const art = w().pendingFiles.artwork || d().details.artworkPath;
+    const art = hasFile('artwork') || d().details.artworkPath;
     if (!art) return 'Upload square cover art before submitting.';
     if (!d().check.rightsConfirmed) return 'Confirm that you own 100% of the rights.';
     if (!d().check.aiUsed) return 'Answer the AI disclosure question.';
@@ -558,6 +605,7 @@ SW.views.wizard = (function () {
     const fd = new FormData();
     fd.append('data', JSON.stringify(d()));
     fd.append('submit', submit ? 'true' : 'false');
+    fd.append('driveFiles', JSON.stringify(w().driveFiles || {}));
     Object.keys(w().pendingFiles).forEach((k) => { const f = w().pendingFiles[k]; if (f) fd.append(k, f, f.name); });
     const btn = document.getElementById(submit ? 'wiz-submit' : 'wiz-save');
     if (btn) { btn.disabled = true; }
@@ -568,6 +616,7 @@ SW.views.wizard = (function () {
       w().id = res.release.id;
       w().data = res.release.data || d();
       w().pendingFiles = {};
+      w().driveFiles = {};
       SW.ui.toast(submit ? 'Release submitted to the Soundwave admin queue.' : 'Draft saved.', 'ok');
       if (submit) { await close(); return; }
       render();

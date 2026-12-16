@@ -123,127 +123,172 @@ async function syncManifest(releaseId, data) {
   }
 }
 
-async function persistFiles(releaseId, userId, data, files) {
-  if (!files || !files.length) return;
-  let folderId = null;
-  if (cfg.DRIVE_ENABLED) folderId = await drive.releaseFolder(data.details && data.details.releaseTitle);
+async function persistFiles(releaseId, userId, data, files, driveFiles) {
+  const entries = [];
+  for (const f of files || []) {
+    entries.push({
+      field: f.fieldname, kind: kindForField(f.fieldname), name: f.originalname,
+      mime: f.mimetype || '', size: f.size || 0, filename: f.filename,
+      buffer: f.buffer, path: null,
+    });
+  }
+  // Files uploaded directly to Drive by the browser (serverless mode).
+  for (const [field, info] of Object.entries(driveFiles || {})) {
+    if (!info || !info.id) continue;
+    entries.push({
+      field, kind: kindForField(field), name: info.name || 'file',
+      mime: info.mime || '', size: info.size || 0, buffer: null,
+      path: `drive://${info.id}`,
+    });
+  }
+  if (!entries.length) return;
 
-  for (const f of files) {
-    const kind = kindForField(f.fieldname);
-    if (!kind) continue;
+  let folderId = null;
+  if (cfg.DRIVE_ENABLED && entries.some((e) => !e.path)) {
+    folderId = await drive.releaseFolder(data.details && data.details.releaseTitle);
+  }
+
+  for (const f of entries) {
+    if (!f.kind) continue;
 
     // Replace any prior upload for the same field on this release.
-    const prev = db.prepare('SELECT id, path FROM files WHERE release_id = ? AND field = ?').get(releaseId, f.fieldname);
+    const prev = await db.qOne('SELECT id, path FROM files WHERE release_id = ? AND field = ?', [releaseId, f.field]);
     if (prev) {
       await removeStoredFile(prev.path);
-      db.prepare('DELETE FROM files WHERE id = ?').run(prev.id);
+      await db.qRun('DELETE FROM files WHERE id = ?', [prev.id]);
     }
 
-    let publicPath;
-    if (cfg.DRIVE_ENABLED) {
-      const subId = await drive.subFolder(folderId, kind === 'artwork' ? 'artwork' : kind);
-      const uploaded = await drive.uploadBuffer(f.buffer, f.originalname, f.mimetype, subId);
-      publicPath = `drive://${uploaded.id}`;
-    } else {
-      publicPath = `/uploads/${kind}/${f.filename}`;
+    let publicPath = f.path;
+    if (!publicPath) {
+      if (cfg.DRIVE_ENABLED) {
+        const subId = await drive.subFolder(folderId, f.kind === 'artwork' ? 'artwork' : f.kind);
+        const uploaded = await drive.uploadBuffer(f.buffer, f.name, f.mime, subId);
+        publicPath = `drive://${uploaded.id}`;
+      } else {
+        publicPath = `/uploads/${f.kind}/${f.filename}`;
+      }
     }
 
-    if (f.fieldname === 'artwork') {
+    if (f.field === 'artwork') {
       data.details = data.details || {};
       data.details.artworkPath = publicPath;
-      data.details.artworkName = f.originalname;
+      data.details.artworkName = f.name;
     } else {
-      const m = f.fieldname.match(/^(audio|video)_(.+)$/);
+      const m = f.field.match(/^(audio|video)_(.+)$/);
       if (m) {
         const track = (data.tracks || []).find((t) => t.tempId === m[2]);
         if (track) {
           if (m[1] === 'audio') {
             track.audioPath = publicPath;
-            track.audioName = f.originalname;
+            track.audioName = f.name;
           } else {
             track.videoPath = publicPath;
-            track.videoName = f.originalname;
+            track.videoName = f.name;
           }
         }
       }
     }
 
-    db.prepare(`INSERT INTO files (release_id, user_id, kind, field, path, original_name, mime, size)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(releaseId, userId, kind, f.fieldname, publicPath, f.originalname, f.mimetype || '', f.size || 0);
+    await db.qRun(`INSERT INTO files (release_id, user_id, kind, field, path, original_name, mime, size)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [releaseId, userId, f.kind, f.field, publicPath, f.name, f.mime, f.size]);
   }
 }
 
-router.get('/', (req, res) => {
-  const rows = db.prepare(`
-    SELECT r.*, u.artist_name AS artist_name
-    FROM releases r JOIN users u ON u.id = r.user_id
-    WHERE r.user_id = ? ORDER BY r.updated_at DESC, r.id DESC
-  `).all(req.user.id);
-  res.json({ releases: rows.map((r) => summary(r, r.artist_name)) });
+router.get('/', async (req, res) => {
+  try {
+    const rows = await db.q(`
+      SELECT r.*, u.artist_name AS artist_name
+      FROM releases r JOIN users u ON u.id = r.user_id
+      WHERE r.user_id = ? ORDER BY r.updated_at DESC, r.id DESC
+    `, [req.user.id]);
+    res.json({ releases: rows.map((r) => summary(r, r.artist_name)) });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not load releases: ' + err.message });
+  }
 });
 
-router.get('/:id', (req, res) => {
-  const row = db.prepare('SELECT * FROM releases WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Release not found.' });
-  const files = db.prepare('SELECT id, kind, field, path, original_name, size FROM files WHERE release_id = ? ORDER BY id').all(row.id);
-  res.json({ release: { ...summary(row, req.user.artist_name), data: safeJson(row.data) }, files });
+router.get('/:id', async (req, res) => {
+  try {
+    const row = await db.qOne('SELECT * FROM releases WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    if (!row) return res.status(404).json({ error: 'Release not found.' });
+    const files = await db.q('SELECT id, kind, field, path, original_name, size FROM files WHERE release_id = ? ORDER BY id', [row.id]);
+    res.json({ release: { ...summary(row, req.user.artist_name), data: safeJson(row.data) }, files });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not load release: ' + err.message });
+  }
 });
 
 router.post('/', upload.any(), async (req, res) => {
-  let data;
-  try { data = JSON.parse(String(req.body.data || '{}')); }
-  catch { return res.status(400).json({ error: 'Invalid release data payload.' }); }
+  try {
+    let data;
+    try { data = JSON.parse(String(req.body.data || '{}')); }
+    catch { return res.status(400).json({ error: 'Invalid release data payload.' }); }
 
-  delete data.source;
-  delete data.import;
-  const submit = String(req.body.submit || '') === 'true';
-  const status = submit ? 'processing' : 'draft';
+    delete data.source;
+    delete data.import;
+    const submit = String(req.body.submit || '') === 'true';
+    const status = submit ? 'processing' : 'draft';
 
-  const info = db.prepare("INSERT INTO releases (user_id, source, status, data) VALUES (?, 'new', ?, ?)")
-    .run(req.user.id, status, JSON.stringify(data));
-  const releaseId = Number(info.lastInsertRowid);
+    const inserted = await db.q("INSERT INTO releases (user_id, source, status, data) VALUES (?, 'new', ?, ?) RETURNING id",
+      [req.user.id, status, JSON.stringify(data)]);
+    const releaseId = Number(inserted[0].id);
 
-  try { await persistFiles(releaseId, req.user.id, data, req.files || []); }
-  catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
+    let driveFiles = {};
+    try { driveFiles = JSON.parse(String(req.body.driveFiles || '{}')) || {}; } catch { /* ignore */ }
+    try { await persistFiles(releaseId, req.user.id, data, req.files || [], driveFiles); }
+    catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
 
-  db.prepare('UPDATE releases SET data = ?, updated_at = datetime(\'now\') WHERE id = ?').run(JSON.stringify(data), releaseId);
-  await syncManifest(releaseId, data);
-  const row = db.prepare('SELECT * FROM releases WHERE id = ?').get(releaseId);
-  res.status(201).json({ release: { ...summary(row, req.user.artist_name), data } });
+    await db.qRun('UPDATE releases SET data = ?, updated_at = datetime(\'now\') WHERE id = ?', [JSON.stringify(data), releaseId]);
+    await syncManifest(releaseId, data);
+    const row = await db.qOne('SELECT * FROM releases WHERE id = ?', [releaseId]);
+    res.status(201).json({ release: { ...summary(row, req.user.artist_name), data } });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not save release: ' + err.message });
+  }
 });
 
 router.post('/:id/save', upload.any(), async (req, res) => {
-  const row = db.prepare('SELECT * FROM releases WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Release not found.' });
-  if (row.status === 'accepted' || row.status === 'deleted') {
-    return res.status(409).json({ error: 'This release is locked and can no longer be edited.' });
+  try {
+    const row = await db.qOne('SELECT * FROM releases WHERE id = ? AND user_id = ?', [req.params.id, req.user.id]);
+    if (!row) return res.status(404).json({ error: 'Release not found.' });
+    if (row.status === 'accepted' || row.status === 'deleted') {
+      return res.status(409).json({ error: 'This release is locked and can no longer be edited.' });
+    }
+
+    let data;
+    try { data = JSON.parse(String(req.body.data || '{}')); }
+    catch { return res.status(400).json({ error: 'Invalid release data payload.' }); }
+    delete data.source;
+    delete data.import;
+
+    const submit = String(req.body.submit || '') === 'true';
+    const status = submit ? 'processing' : (row.status === 'draft' ? 'draft' : row.status);
+
+    let driveFiles = {};
+    try { driveFiles = JSON.parse(String(req.body.driveFiles || '{}')) || {}; } catch { /* ignore */ }
+    try { await persistFiles(row.id, req.user.id, data, req.files || [], driveFiles); }
+    catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
+
+    await db.qRun('UPDATE releases SET status = ?, data = ?, updated_at = datetime(\'now\') WHERE id = ?',
+      [status, JSON.stringify(data), row.id]);
+    await syncManifest(row.id, data);
+    const updated = await db.qOne('SELECT * FROM releases WHERE id = ?', [row.id]);
+    res.json({ release: { ...summary(updated, req.user.artist_name), data } });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not save release: ' + err.message });
   }
-
-  let data;
-  try { data = JSON.parse(String(req.body.data || '{}')); }
-  catch { return res.status(400).json({ error: 'Invalid release data payload.' }); }
-  delete data.source;
-  delete data.import;
-
-  const submit = String(req.body.submit || '') === 'true';
-  const status = submit ? 'processing' : (row.status === 'draft' ? 'draft' : row.status);
-
-  try { await persistFiles(row.id, req.user.id, data, req.files || []); }
-  catch (err) { return res.status(500).json({ error: 'File save failed: ' + err.message }); }
-
-  db.prepare('UPDATE releases SET status = ?, data = ?, updated_at = datetime(\'now\') WHERE id = ?')
-    .run(status, JSON.stringify(data), row.id);
-  await syncManifest(row.id, data);
-  const updated = db.prepare('SELECT * FROM releases WHERE id = ?').get(row.id);
-  res.json({ release: { ...summary(updated, req.user.artist_name), data } });
 });
 
-router.delete('/:id', (req, res) => {
-  const info = db.prepare("UPDATE releases SET status = 'deleted', updated_at = datetime('now') WHERE id = ? AND user_id = ?")
-    .run(req.params.id, req.user.id);
-  if (!info.changes) return res.status(404).json({ error: 'Release not found.' });
-  res.json({ ok: true });
+router.delete('/:id', async (req, res) => {
+  try {
+    const info = await db.qRun("UPDATE releases SET status = 'deleted', updated_at = datetime('now') WHERE id = ? AND user_id = ?",
+      [req.params.id, req.user.id]);
+    if (!info.changes) return res.status(404).json({ error: 'Release not found.' });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ error: 'Could not delete release: ' + err.message });
+  }
 });
 
 module.exports = router;

@@ -26,6 +26,7 @@ module.exports = {
   UPLOADS,
   PUBLIC_DIR: path.join(ROOT, 'public'),
   DB_PATH: process.env.DB_PATH || path.join(ROOT, 'data', 'soundwave.db'),
+  DATABASE_URL: String(process.env.DATABASE_URL || '').replace(/^["']|["']$/g, '').trim(),
   GOOGLE_CLIENT_ID,
   GOOGLE_CLIENT_SECRET,
   GOOGLE_REFRESH_TOKEN,

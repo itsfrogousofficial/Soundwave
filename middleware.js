@@ -2,12 +2,19 @@
 const db = require('./db');
 
 // Attach the current user (if any) to every request.
-function loadUser(req, _res, next) {
-  req.user = null;
-  if (req.session && req.session.userId) {
-    req.user = db.prepare('SELECT id, email, artist_name, spotify_artist_link, status, is_admin, created_at FROM users WHERE id = ?').get(req.session.userId) || null;
+async function loadUser(req, _res, next) {
+  try {
+    req.user = null;
+    if (req.session && req.session.userId) {
+      req.user = await db.qOne(
+        'SELECT id, email, artist_name, spotify_artist_link, status, is_admin, created_at FROM users WHERE id = ?',
+        [req.session.userId]
+      ) || null;
+    }
+    next();
+  } catch (err) {
+    next(err);
   }
-  next();
 }
 
 function requireAuth(req, res, next) {

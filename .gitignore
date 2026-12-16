@@ -18,3 +18,4 @@ uploads/video/*
 !.env.example
 .DS_Store
 desktop.ini
+.neon

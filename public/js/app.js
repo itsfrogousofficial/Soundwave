@@ -48,6 +48,7 @@ SW.app = (function () {
   async function init() {
     SW.views.landing.mount();
     SW.views.auth.mount();
+    try { SW.set({ config: await SW.api.get('/api/config') }); } catch { SW.set({ config: { uploadMode: 'server', drive: false } }); }
     try { const s = await SW.api.get('/api/session'); SW.set({ user: s.user }); }
     catch { SW.set({ user: null }); }
     route();
