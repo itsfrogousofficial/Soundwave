@@ -24,7 +24,29 @@ SW.app = (function () {
   }
 
   function showLanding() { SW.views.landing.mount(); show('landing'); }
-  function showAuth(mode) { SW.views.auth.render(mode); show('auth'); }
+  function showAuth(mode) { SW.views.auth.clearInvite(); SW.views.auth.render(mode || 'signup'); show('auth'); }
+
+  async function handleInviteRoute() {
+    const match = location.pathname.match(/^\/invite\/([^/]+)\/?$/);
+    if (!match) return false;
+    const code = match[1];
+    SW.views.auth.clearInvite();
+    SW.views.auth.render('signup');
+    show('auth');
+    try {
+      const info = await SW.api.get('/api/invites/lookup/' + encodeURIComponent(code));
+      if (info.valid) { SW.views.auth.renderInvite(info); return true; }
+      const messages = {
+        used: 'This invite has already been used.',
+        expired: 'This invite has expired.',
+        invalid: 'This invite link is invalid.',
+      };
+      const err = document.getElementById('auth-error');
+      err.textContent = messages[info.reason] || 'This invite cannot be used.';
+      err.classList.remove('hidden');
+    } catch (e) { SW.ui.toast(e.message, 'err'); }
+    return true;
+  }
 
   function renderPending() {
     const u = SW.state.user;
@@ -70,6 +92,7 @@ SW.app = (function () {
     try { SW.set({ config: await SW.api.get('/api/config') }); } catch { SW.set({ config: { uploadMode: 'server', drive: false } }); }
     try { const s = await SW.api.get('/api/session'); SW.set({ user: s.user }); }
     catch { SW.set({ user: null }); }
+    if (await handleInviteRoute()) return;
     route();
   }
 

@@ -3,6 +3,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const db = require('../db');
 const { publicUser } = require('../lib/middleware');
+const invites = require('./invites');
 
 const router = express.Router();
 
@@ -12,10 +13,26 @@ function validEmail(email) {
 
 router.post('/signup', async (req, res) => {
   try {
-    const { email, password, artistName, spotifyArtistLink } = req.body || {};
+    const { email, password, artistName, spotifyArtistLink, invite } = req.body || {};
     const cleanEmail = String(email || '').trim().toLowerCase();
     const name = String(artistName || '').trim();
     const spotify = String(spotifyArtistLink || '').trim();
+    const inviteCode = String(invite || '').trim();
+
+    let invitedRow = null;
+    if (inviteCode) {
+      const check = await invites.validateForSignup(inviteCode, cleanEmail);
+      if (!check.ok) {
+        const reasons = {
+          used: 'This invite has already been used.',
+          expired: 'This invite has expired.',
+          invalid: 'This invite link is invalid.',
+          email_mismatch: 'This invite is locked to a different email address.',
+        };
+        return res.status(400).json({ error: reasons[check.reason] || 'This invite cannot be used.' });
+      }
+      invitedRow = check.row;
+    }
 
     if (!validEmail(cleanEmail)) return res.status(400).json({ error: 'Enter a valid email address.' });
     if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -31,7 +48,7 @@ router.post('/signup', async (req, res) => {
     const countRow = await db.qOne('SELECT COUNT(*) AS n FROM users');
     const count = Number(countRow.n);
     const isAdmin = count === 0 ? 1 : 0;
-    const status = isAdmin ? 'approved' : 'pending';
+    const status = (isAdmin || invitedRow) ? 'approved' : 'pending';
     const hash = bcrypt.hashSync(password, 10);
 
     const inserted = await db.q(`
@@ -40,8 +57,12 @@ router.post('/signup', async (req, res) => {
     `, [cleanEmail, hash, name, spotify, status, isAdmin]);
 
     const user = await db.qOne('SELECT * FROM users WHERE id = ?', [inserted[0].id]);
+    if (invitedRow) {
+      await db.qRun('UPDATE invites SET used_at = ?, used_by = ? WHERE id = ? AND used_at IS NULL',
+        [new Date().toISOString(), user.id, invitedRow.id]);
+    }
     req.session.userId = user.id;
-    res.status(201).json({ user: publicUser(user), firstAdmin: !!isAdmin });
+    res.status(201).json({ user: publicUser(user), firstAdmin: !!isAdmin, invited: !!invitedRow });
   } catch (err) {
     res.status(500).json({ error: 'Sign up failed: ' + err.message });
   }

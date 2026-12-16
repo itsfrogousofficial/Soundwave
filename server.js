@@ -65,6 +65,7 @@ app.get('/api/media/:id', (req, res) => {
 });
 
 app.use('/api/auth', require('./routes/auth'));
+app.use('/api/invites', require('./routes/invites'));
 app.use('/api/uploads', require('./routes/uploads'));
 app.use('/api/releases', require('./routes/releases'));
 app.use('/api/admin', require('./routes/admin'));

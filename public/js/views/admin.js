@@ -30,6 +30,7 @@ SW.views.admin = (function () {
         <div class="flex gap-2 mt-8 border-b border-line pb-3">
           <button class="sw-tab ${SW.state.adminTab === 'members' ? 'active' : ''}" data-atab="members">Member Verification Queue</button>
           <button class="sw-tab ${SW.state.adminTab === 'releases' ? 'active' : ''}" data-atab="releases">Release Queue</button>
+          <button class="sw-tab ${SW.state.adminTab === 'invites' ? 'active' : ''}" data-atab="invites">Invitations</button>
         </div>
         <div id="admin-content" class="mt-6"></div>
       </div>`;
@@ -50,8 +51,74 @@ SW.views.admin = (function () {
     host.innerHTML = '<div class="sw-skel h-40"></div>';
     try {
       if (SW.state.adminTab === 'members') await members(host);
+      else if (SW.state.adminTab === 'invites') await invites(host);
       else await releases(host);
     } catch (e) { host.innerHTML = `<p class="text-red-400 text-sm">${SW.esc(e.message)}</p>`; }
+  }
+
+  async function invites(host) {
+    const r = await SW.api.get('/api/invites');
+    const copy = async (text, label) => {
+      try { await navigator.clipboard.writeText(text); SW.ui.toast(label + ' copied.', 'ok'); }
+      catch {
+        const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+        document.execCommand('copy'); ta.remove(); SW.ui.toast(label + ' copied.', 'ok');
+      }
+    };
+    const status = (s) => `<span class="sw-badge sw-badge-${s === 'unused' ? 'accepted' : s === 'used' ? 'processing' : 'deleted'}">${s}</span>`;
+
+    host.innerHTML = `
+      <div class="sw-card p-5 mb-5">
+        <div class="flex flex-wrap items-end gap-4 justify-between">
+          <div><h2 class="font-bold">Create a one-time invite</h2><p class="text-xs text-muted mt-1">Each link works once and expires after 7 days.</p></div>
+          <div class="flex flex-wrap items-end gap-3">
+            <label class="block"><span class="sw-label mb-1">Lock to email (optional)</span><input id="inv-email" type="email" class="sw-input !w-64" placeholder="artist@email.com"></label>
+            <button id="inv-create" class="sw-btn sw-btn-primary">Create &amp; copy invite</button>
+          </div>
+        </div>
+        <div id="inv-new" class="hidden mt-4 rounded-xl border border-brand/40 bg-brand/5 p-4"></div>
+      </div>
+      <div class="sw-card overflow-x-auto"><table class="w-full text-sm min-w-[760px]"><thead class="bg-white/[.03] text-xs text-muted uppercase tracking-wider">
+        <tr><th class="text-left p-3">#</th><th class="text-left p-3">Invite link</th><th class="text-left p-3">Locked email</th><th class="text-left p-3">Status</th><th class="text-left p-3">Expires</th><th class="text-left p-3">Used by</th><th class="text-left p-3"></th></tr>
+      </thead><tbody>
+        ${r.invites.length ? r.invites.map((i) => `<tr class="border-t border-line">
+          <td class="p-3 font-extrabold text-brand-400">${i.id}</td>
+          <td class="p-3"><span class="font-mono text-xs text-zinc-300">/invite/${SW.esc(i.code)}</span></td>
+          <td class="p-3 text-muted">${SW.esc(i.lockedEmail || 'Anyone')}</td>
+          <td class="p-3">${status(i.status)}</td>
+          <td class="p-3 text-muted">${SW.fmtDate(i.expiresAt)}</td>
+          <td class="p-3 text-muted">${SW.esc(i.usedBy || '—')}</td>
+          <td class="p-3"><div class="flex gap-2"><button class="sw-btn sw-btn-ghost !py-1.5 !px-2 text-xs" data-copy-link="${SW.attr(i.code)}">Copy link</button><button class="sw-btn sw-btn-ghost !py-1.5 !px-2 text-xs" data-copy-msg="${SW.attr(i.code)}">Copy message</button></div></td>
+        </tr>`).join('') : '<tr><td colspan="7" class="p-8 text-center text-muted">No invites yet.</td></tr>'}
+      </tbody></table></div>`;
+
+    host.querySelector('#inv-create').onclick = async () => {
+      const btn = host.querySelector('#inv-create');
+      const email = host.querySelector('#inv-email').value.trim();
+      btn.disabled = true; btn.textContent = 'Creating…';
+      try {
+        const created = await SW.api.post('/api/invites', { email });
+        await invites(host);
+        const box = host.querySelector('#inv-new');
+        box.classList.remove('hidden');
+        box.innerHTML = `<p class="text-sm font-bold">Invite ${created.invite.id} is ready</p>
+          <p class="font-mono text-xs text-brand-400 mt-1 break-all">${SW.esc(created.invite.url)}</p>
+          <div class="flex flex-wrap gap-2 mt-3"><button class="sw-btn sw-btn-primary !py-2 !px-3 text-xs" id="inv-copy-link">Copy link</button><button class="sw-btn sw-btn-ghost !py-2 !px-3 text-xs" id="inv-copy-msg">Copy invite message</button></div>`;
+        box.querySelector('#inv-copy-link').onclick = () => copy(created.invite.url, 'Invite link');
+        box.querySelector('#inv-copy-msg').onclick = () => copy(created.invite.message, 'Invite message');
+        SW.ui.toast('Invite created — valid for 7 days.', 'ok');
+      } catch (e) { SW.ui.toast(e.message, 'err'); }
+      finally { btn.disabled = false; btn.textContent = 'Create & copy invite'; }
+    };
+
+    host.querySelectorAll('[data-copy-link]').forEach((b) => b.onclick = () => {
+      const i = r.invites.find((x) => x.code === b.dataset.copyLink);
+      copy(location.origin + '/invite/' + i.code, 'Invite link');
+    });
+    host.querySelectorAll('[data-copy-msg]').forEach((b) => b.onclick = () => {
+      const i = r.invites.find((x) => x.code === b.dataset.copyMsg);
+      copy(i.message, 'Invite message');
+    });
   }
 
   async function members(host) {

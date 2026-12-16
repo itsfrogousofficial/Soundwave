@@ -58,6 +58,17 @@ if (!usePostgres) {
       created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
 
+    CREATE TABLE IF NOT EXISTS invites (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      token TEXT NOT NULL UNIQUE,
+      locked_email TEXT NOT NULL DEFAULT '',
+      created_by INTEGER NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (datetime('now')),
+      expires_at TEXT NOT NULL,
+      used_at TEXT,
+      used_by INTEGER
+    );
+
     CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id);
     CREATE INDEX IF NOT EXISTS idx_releases_status ON releases(status);
     CREATE INDEX IF NOT EXISTS idx_files_release ON files(release_id);
@@ -116,6 +127,16 @@ const PG_SCHEMA = [
      mime TEXT NOT NULL DEFAULT '',
      size INTEGER NOT NULL DEFAULT 0,
      created_at TEXT NOT NULL DEFAULT (now()::text)
+   )`,
+  `CREATE TABLE IF NOT EXISTS invites (
+     id SERIAL PRIMARY KEY,
+     token TEXT NOT NULL UNIQUE,
+     locked_email TEXT NOT NULL DEFAULT '',
+     created_by INTEGER NOT NULL,
+     created_at TEXT NOT NULL DEFAULT (now()::text),
+     expires_at TEXT NOT NULL,
+     used_at TEXT,
+     used_by INTEGER
    )`,
   'CREATE INDEX IF NOT EXISTS idx_releases_user ON releases(user_id)',
   'CREATE INDEX IF NOT EXISTS idx_releases_status ON releases(status)',

@@ -2,15 +2,20 @@
 SW.views = SW.views || {};
 SW.views.auth = (function () {
   let mode = 'signup';
+  let invite = null;
 
   function formHtml() {
     if (mode === 'signup') {
+      const emailInput = invite && invite.lockedEmail
+        ? `<input name="email" type="email" class="sw-input" value="${SW.attr(invite.lockedEmail)}" readonly>`
+        : '<input name="email" type="email" autocomplete="email" class="sw-input" placeholder="you@artist.com" required>';
       return `
-        ${SW.ui.field('Email', '<input name="email" type="email" autocomplete="email" class="sw-input" placeholder="you@artist.com" required>')}
+        ${invite ? `<input type="hidden" name="invite" value="${SW.attr(invite.code)}">` : ''}
+        ${SW.ui.field('Email', emailInput, invite && invite.lockedEmail ? 'This invite is locked to this email address.' : '')}
         ${SW.ui.field('Password', '<input name="password" type="password" autocomplete="new-password" class="sw-input" placeholder="At least 8 characters" minlength="8" required>')}
         ${SW.ui.field('Artist Name', '<input name="artistName" class="sw-input" placeholder="Your artist or stage name" required>')}
         ${SW.ui.field('Spotify Artist Link', '<input name="spotifyArtistLink" type="url" class="sw-input" placeholder="https://open.spotify.com/artist/..." required>', 'Used by the admin to verify ownership. Never enter a password.')}
-        <button type="submit" class="sw-btn sw-btn-primary w-full mt-2">Submit application</button>`;
+        <button type="submit" class="sw-btn sw-btn-primary w-full mt-2">${invite ? 'Join Soundwave' : 'Submit application'}</button>`;
     }
     return `
       ${SW.ui.field('Email', '<input name="email" type="email" autocomplete="email" class="sw-input" placeholder="you@artist.com" required>')}
@@ -22,8 +27,12 @@ SW.views.auth = (function () {
     mode = nextMode || 'signup';
     document.getElementById('tab-signup').className = 'flex-1 py-2.5 rounded-lg text-sm font-bold transition ' + (mode === 'signup' ? 'bg-brand text-white' : 'text-muted hover:text-white');
     document.getElementById('tab-login').className = 'flex-1 py-2.5 rounded-lg text-sm font-bold transition ' + (mode === 'login' ? 'bg-brand text-white' : 'text-muted hover:text-white');
-    document.getElementById('auth-title').textContent = mode === 'signup' ? 'Apply for an account' : 'Welcome back';
-    document.getElementById('auth-sub').textContent = mode === 'signup' ? 'New accounts await admin verification.' : 'Sign in to your Soundwave portal.';
+    document.getElementById('auth-title').textContent = mode === 'signup'
+      ? (invite ? "You're invited to Soundwave" : 'Apply for an account')
+      : 'Welcome back';
+    document.getElementById('auth-sub').textContent = mode === 'signup'
+      ? (invite ? 'Your account will be approved automatically.' : 'New accounts await admin verification.')
+      : 'Sign in to your Soundwave portal.';
     document.getElementById('auth-form').innerHTML = formHtml();
     document.getElementById('auth-error').classList.add('hidden');
   }
@@ -48,6 +57,10 @@ SW.views.auth = (function () {
           : await SW.api.post('/api/auth/login', payload);
         SW.set({ user: result.user });
         if (result.firstAdmin) SW.ui.toast('You are the first member — admin access granted.', 'ok');
+        else if (result.invited) {
+          SW.ui.toast('Welcome to Soundwave — your account is ready.', 'ok');
+          if (location.pathname.startsWith('/invite/')) history.replaceState({}, '', '/');
+        }
         else if (result.user.status === 'pending') SW.ui.toast('Application received. Awaiting admin verification.', 'ok');
         SW.app.route();
       } catch (err) {
@@ -60,5 +73,11 @@ SW.views.auth = (function () {
     };
   }
 
-  return { mount, render };
+  function renderInvite(info) {
+    invite = info;
+    render('signup');
+  }
+  function clearInvite() { invite = null; }
+
+  return { mount, render, renderInvite, clearInvite };
 })();
